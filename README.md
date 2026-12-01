@@ -1,79 +1,82 @@
-# Gün Öncesi Elektrik Talebi Tahmini
+# Day-Ahead Electricity Demand Forecasting
 
-315 elektrik müşterisinin **ertesi günkü 24 saatlik tüketimini** tahmin eden bir sistem. Elektrik dağıtım ve tedarik
-şirketleri gün öncesi piyasasında elektriği bir gün önceden satın alıyor; tahmin ne kadar iyiyse dengesizlik
-maliyeti o kadar düşük.
+**English** | [Türkçe](README.tr.md)
 
-- Basit yöntemler (dünün aynısı, geçen haftanın aynısı), **LightGBM** ve **sinir ağı** karşılaştırması
-- Tüm müşteriler için tek bir global model: her müşteri kendi ortalamasına göre ölçekleniyor
-- Tatil etkisi: Portekiz resmi tatilleri özellik olarak eklendi
-- **Belirsizlik:** her saat için %80 tahmin aralığı (10. ve 90. yüzdelik)
-- FastAPI servisi, testler, Dockerfile
+A system that forecasts the **next day's 24-hour consumption** of 315 electricity customers. Electricity distribution and
+supply companies buy electricity one day in advance on the day-ahead market; the better the forecast, the lower the
+imbalance cost.
 
-![toplam yük](reports/figures/toplam_yuk.png)
+- A comparison of simple baselines (same as yesterday, same as last week), **LightGBM** and a **neural network**
+- A single global model for all customers: each customer is scaled by their own average
+- Holiday effects: Portuguese public holidays added as features
+- **Uncertainty:** an 80% prediction interval for every hour (10th and 90th percentiles)
+- FastAPI service, tests, Dockerfile
 
-## Veri
+![total load](reports/figures/toplam_yuk.png)
+
+## Data
 
 [UCI ElectricityLoadDiagrams20112014](https://archive.ics.uci.edu/dataset/321/electricityloaddiagrams20112014):
-Portekiz'de 370 müşterinin 2011-2014 arası 15 dakikalık tüketimi. Saatlik kWh'e çevirip 2012-2014'ü kullandım;
-2012 başında henüz bağlanmamış 55 müşteriyi çıkardım, 315 müşteri kaldı.
+15-minute consumption of 370 customers in Portugal between 2011 and 2014. I converted it to hourly kWh and used 2012-2014;
+I removed 55 customers that were not yet connected at the start of 2012, leaving 315 customers.
 
-| Bölüm | Dönem | Gün |
+| Split | Period | Days |
 | --- | --- | --- |
-| Eğitim | 2012-01-08 → 2014-06-30 | 905 |
-| Doğrulama (erken durdurma) | 2014-07-01 → 2014-09-30 | 92 |
+| Training | 2012-01-08 → 2014-06-30 | 905 |
+| Validation (early stopping) | 2014-07-01 → 2014-09-30 | 92 |
 | Test | 2014-10-01 → 2014-12-31 | 92 |
 
-Her gün sonunda yalnızca o güne kadarki veriyle ertesi gün tahmin ediliyor; test boyunca 92 gün × 315 müşteri × 24 saat.
+At the end of each day, the next day is forecast using only data up to that day; over the test period that is 92 days × 315
+customers × 24 hours.
 
-## Modeller
+## Models
 
-- **LightGBM:** her satır bir (müşteri, gün, saat). Özellikler: son 7 günün aynı saatindeki tüketim, dünün ortalama,
-  en yüksek ve en düşük değeri, saat, haftanın günü, ay, müşteri büyüklüğü, hedef gün ve önceki gün tatil mi.
-  6,8 milyon eğitim satırı, mutlak hata kaybı.
-- **Sinir ağı:** son 7 günün 168 saatini ve takvim bilgisini alıp 24 saati birlikte tahmin eden 3 katmanlı ağ.
-  Çıkış, dünün profiline eklenen bir düzeltme olarak öğreniliyor (kalıntı bağlantı).
-- **Tahmin aralığı:** 10. ve 90. yüzdelik için ayrı LightGBM modelleri (quantile kaybı).
+- **LightGBM:** each row is a (customer, day, hour). Features: consumption at the same hour on each of the last 7 days,
+  yesterday's mean, maximum and minimum, hour, day of week, month, customer size, and whether the target day and the previous
+  day are holidays. 6.8 million training rows, absolute error loss.
+- **Neural network:** a 3-layer network that takes the 168 hours of the last 7 days plus calendar information and predicts
+  all 24 hours together. The output is learned as a correction added to yesterday's profile (residual connection).
+- **Prediction interval:** separate LightGBM models for the 10th and 90th percentiles (quantile loss).
 
-## Sonuçlar (test, Ekim-Aralık 2014)
+## Results (test, October-December 2014)
 
-| Model | Müşteri bazında WAPE | Medyan müşteri WAPE | Toplam yük MAPE | Eğitim |
+| Model | Customer-level WAPE | Median customer WAPE | Total load MAPE | Training |
 | --- | --- | --- | --- | --- |
-| Dünün aynısı | %8,52 | %8,44 | %4,52 | |
-| Geçen haftanın aynısı | %9,65 | %8,82 | %5,89 | |
-| LightGBM | %6,54 | %6,26 | %3,40 | 3 dk |
-| Sinir ağı | %6,68 | %6,38 | **%3,19** | 19 sn |
-| **LightGBM + sinir ağı ortalaması** | **%6,43** | **%6,14** | %3,23 | |
+| Same as yesterday | 8.52% | 8.44% | 4.52% | |
+| Same as last week | 9.65% | 8.82% | 5.89% | |
+| LightGBM | 6.54% | 6.26% | 3.40% | 3 min |
+| Neural network | 6.68% | 6.38% | **3.19%** | 19 s |
+| **Average of LightGBM + neural network** | **6.43%** | **6.14%** | 3.23% | |
 
-- **WAPE:** toplam mutlak hata / toplam tüketim. Medyan: müşterilerin kendi WAPE'lerinin ortancası
-  (testte hiç tüketimi olmayan 1 müşteri hariç).
-- **Toplam yük MAPE:** 315 müşterinin toplamı için saatlik yüzde hata; bir tedarikçinin piyasadan alacağı miktar bu.
+- **WAPE:** total absolute error / total consumption. Median: the median of customers' own WAPE values (excluding 1 customer
+  with no consumption in the test period).
+- **Total load MAPE:** hourly percentage error for the sum of all 315 customers; this is the amount a supplier buys on the market.
 
-En iyi basit yönteme göre hata müşteri bazında %25, toplam yükte %29 azaldı. İki modelin ortalaması ikisinden de
-iyi; LightGBM ve sinir ağı farklı hatalar yapıyor.
+Compared to the best simple baseline, error dropped by 25% at the customer level and 29% for the total load. The average
+of the two models is better than either one; LightGBM and the neural network make different errors.
 
-**Tahmin aralığı:** %80'lik aralık gerçek değerlerin %77,6'sını kapsıyor (hedef %80); ortalama genişliği tüketimin
-%18,8'i. Yani aralık hem dar hem de güvenilir.
+**Prediction interval:** the 80% interval covers 77.6% of the actual values (target 80%); its average width is 18.8% of
+consumption. So the interval is both narrow and reliable.
 
-![tek müşteri](reports/figures/tek_musteri.png)
+![single customer](reports/figures/tek_musteri.png)
 
-### Tatiller
+### Holidays
 
-İlk denemede tatil bilgisi yoktu ve test döneminin en kötü günü **25 Aralık** oldu: o gün toplam tüketim normalin
-%44 altına düşüyor ve 23 müşteri hiç elektrik kullanmıyor (işyerleri kapalı). Portekiz resmi tatillerini (hedef gün
-ve önceki gün) özellik olarak ekleyince:
+The first attempt had no holiday information, and the worst day of the test period was **25 December**: total consumption
+drops 44% below normal that day and 23 customers use no electricity at all (businesses are closed). After adding Portuguese
+public holidays (target day and previous day) as features:
 
-| | Tatil bilgisi yok | Tatil bilgisi var |
+| | No holiday information | With holiday information |
 | --- | --- | --- |
-| Müşteri WAPE | %6,54 | %6,43 |
-| Toplam yük MAPE | %3,40 | %3,23 |
-| 25 Aralık WAPE | %65 | %48 |
-| 26 Aralık WAPE | %17 | %11 |
+| Customer WAPE | 6.54% | 6.43% |
+| Total load MAPE | 3.40% | 3.23% |
+| 25 December WAPE | 65% | 48% |
+| 26 December WAPE | 17% | 11% |
 
-Noel hâlâ en zor gün: eğitimde sadece iki Noel var ve her müşteri tatile farklı tepki veriyor. Gerçek bir sistemde
-tatil günleri için ayrı bir model ya da müşteri bazında geçmiş tatil davranışı kullanılmalı.
+Christmas is still the hardest day: there are only two Christmases in the training data and every customer reacts to the
+holiday differently. A real system should use a separate model for holidays or each customer's past holiday behavior.
 
-![günlük hata](reports/figures/gunluk_hata.png)
+![daily error](reports/figures/gunluk_hata.png)
 
 ## API
 
@@ -81,24 +84,26 @@ tatil günleri için ayrı bir model ya da müşteri bazında geçmiş tatil dav
 uvicorn api.app:app      # http://127.0.0.1:8000/docs
 ```
 
-| Uç nokta | Açıklama |
+| Endpoint | Description |
 | --- | --- |
-| `GET /musteriler` | Modelin tanıdığı müşteriler |
-| `POST /tahmin` | Müşteri, hedef tarih ve son 7 günün 168 saatlik tüketimi → 24 saatlik tahmin ve %80 aralık |
+| `GET /musteriler` | Customers known to the model |
+| `POST /tahmin` | Customer, target date and the 168 hourly values of the last 7 days → 24-hour forecast and 80% interval |
 
 ```json
 {"musteri": "MT_100", "hedef_tarih": "2014-10-21", "gunluk_toplam": 1409.26,
  "saatler": [{"saat": 0, "tahmin": 7.301, "alt": 7.269, "ust": 9.74}, "..."]}
 ```
 
-Docker ile:
+(`gunluk_toplam`: daily total, `saatler`: hours, each with the forecast and the lower/upper bounds.)
+
+With Docker:
 
 ```bash
 docker build -t enerji-tahmin .
 docker run -p 8000:8000 enerji-tahmin
 ```
 
-## Çalıştırma
+## Running
 
 ```bash
 python -m venv .venv
@@ -106,36 +111,36 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-UCI sayfasından zip'i indirip içindeki `LD2011_2014.txt` dosyasını `data/indirme/` altına koyun.
+Download the zip from the UCI page and put `LD2011_2014.txt` from it in `data/indirme/`.
 
 ```bash
-python -m src.veri       # saatlik veriye çevirme
-python -m src.egit       # modeller, test sonuçları, grafikler (~4 dakika)
+python -m src.veri       # convert to hourly data
+python -m src.egit       # models, test results, figures (~4 minutes)
 pytest
 ```
 
-## Klasör yapısı
+## Project structure
 
 ```
 src/
-  veri.py          15 dakikalık veriden saatlik kWh, bölümler
-  ozellikler.py    LightGBM özellikleri, sinir ağı girdisi, tatiller
-  ag.py            gün öncesi sinir ağı
-  egit.py          eğitim, karşılaştırma, aralık kapsaması, grafikler
-  cikarim.py       tek müşteri tahmini (API için)
-api/app.py         FastAPI servisi
-tests/             API testleri
-models/            LightGBM (orta, %10, %90), sinir ağı, müşteri ölçekleri
-reports/           sonuçlar, günlük hatalar, grafikler
+  veri.py          hourly kWh from 15-minute data, splits
+  ozellikler.py    LightGBM features, neural network input, holidays
+  ag.py            day-ahead neural network
+  egit.py          training, comparison, interval coverage, figures
+  cikarim.py       single customer forecast (for the API)
+api/app.py         FastAPI service
+tests/             API tests
+models/            LightGBM (median, 10%, 90%), neural network, customer scales
+reports/           results, daily errors, figures
 ```
 
-## Sınırlamalar
+## Limitations
 
-- Hava durumu (sıcaklık) yok; elektrik talebinde en önemli dış etkenlerden biri, eklenirse özellikle yaz ve kış
-  aylarında hata düşer.
-- Model sadece eğitimde gördüğü 315 müşteri için tahmin yapıyor; yeni bir müşteri için ölçek bilgisi gerekiyor.
-- Aralıklar her saat için ayrı; günün toplamı için doğrudan bir aralık vermiyor.
+- There is no weather data (temperature); it is one of the most important external drivers of electricity demand, and adding
+  it would lower the error, especially in summer and winter.
+- The model only forecasts for the 315 customers it saw in training; a new customer needs scale information.
+- Intervals are per hour; there is no direct interval for the daily total.
 
-## Yazar
+## Author
 
-Batın Dikilitaş, Kocaeli Üniversitesi Yapay Zeka ve Makine Öğrenmesi
+Batın Dikilitaş, Kocaeli University, Artificial Intelligence and Machine Learning
