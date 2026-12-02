@@ -44,7 +44,7 @@ async def lifespan(app):
     durum.clear()
 
 
-app = FastAPI(title="Elektrik Talebi Tahmini", lifespan=lifespan)
+app = FastAPI(title="Electricity Demand Forecasting", lifespan=lifespan)
 
 
 @app.get("/musteriler")

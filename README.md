@@ -99,8 +99,8 @@ uvicorn api.app:app      # http://127.0.0.1:8000/docs
 With Docker:
 
 ```bash
-docker build -t enerji-tahmin .
-docker run -p 8000:8000 enerji-tahmin
+docker build -t electricity-demand-forecasting .
+docker run -p 8000:8000 electricity-demand-forecasting
 ```
 
 ## Running

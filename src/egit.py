@@ -130,16 +130,20 @@ def main():
     grafikler(gercek, tahminler, aralik, gunler[gun_t], musteriler, gunluk, en_iyi)
 
 
+MODEL_EN = {"Dünün aynısı": "Same as yesterday", "Geçen haftanın aynısı": "Same as last week",
+            "Sinir ağı": "Neural network", "LightGBM + sinir ağı ortalaması": "Average of LightGBM + neural network"}
+
+
 def grafikler(gercek, tahminler, aralik, tarihler, musteriler, gunluk, en_iyi):
     saatler = pd.date_range(tarihler[0], periods=len(tarihler) * 24, freq="h")
     hafta = slice(14 * 24, 21 * 24)
 
     fig, eksen = plt.subplots(figsize=(11, 4))
-    eksen.plot(saatler[hafta], gercek.sum(0).ravel()[hafta] / 1000, color="black", lw=1.5, label="Gerçek")
+    eksen.plot(saatler[hafta], gercek.sum(0).ravel()[hafta] / 1000, color="black", lw=1.5, label="Actual")
     for ad in ["Geçen haftanın aynısı", "LightGBM", "Sinir ağı"]:
-        eksen.plot(saatler[hafta], tahminler[ad].sum(0).ravel()[hafta] / 1000, lw=1, label=ad)
-    eksen.set_ylabel("Toplam yük (MWh)")
-    eksen.set_title("315 müşterinin toplam saatlik tüketimi: bir test haftası")
+        eksen.plot(saatler[hafta], tahminler[ad].sum(0).ravel()[hafta] / 1000, lw=1, label=MODEL_EN.get(ad, ad))
+    eksen.set_ylabel("Total load (MWh)")
+    eksen.set_title("Total hourly consumption of 315 customers: one test week")
     eksen.legend(fontsize=8)
     plt.tight_layout()
     plt.savefig(GRAFIK / "toplam_yuk.png", dpi=140)
@@ -148,11 +152,11 @@ def grafikler(gercek, tahminler, aralik, tarihler, musteriler, gunluk, en_iyi):
     i = int(np.argsort(gercek.mean((1, 2)))[len(musteriler) // 2])  # ortanca büyüklükte bir müşteri
     fig, eksen = plt.subplots(figsize=(11, 4))
     eksen.fill_between(saatler[hafta], aralik["p10"][i].ravel()[hafta], aralik["p90"][i].ravel()[hafta],
-                       alpha=0.3, label="%80 tahmin aralığı")
-    eksen.plot(saatler[hafta], gercek[i].ravel()[hafta], color="black", lw=1.2, label="Gerçek")
+                       alpha=0.3, label="80% prediction interval")
+    eksen.plot(saatler[hafta], gercek[i].ravel()[hafta], color="black", lw=1.2, label="Actual")
     eksen.plot(saatler[hafta], tahminler["LightGBM"][i].ravel()[hafta], lw=1, label="LightGBM")
     eksen.set_ylabel("kWh")
-    eksen.set_title(f"Tek müşteri ({musteriler[i]}): tahmin ve belirsizlik")
+    eksen.set_title(f"Single customer ({musteriler[i]}): forecast and uncertainty")
     eksen.legend(fontsize=8)
     plt.tight_layout()
     plt.savefig(GRAFIK / "tek_musteri.png", dpi=140)
@@ -160,9 +164,9 @@ def grafikler(gercek, tahminler, aralik, tarihler, musteriler, gunluk, en_iyi):
 
     fig, eksen = plt.subplots(figsize=(11, 3.8))
     for ad in ["Geçen haftanın aynısı", en_iyi]:
-        eksen.plot(pd.to_datetime(gunluk["tarih"]), gunluk[ad] * 100, label=ad)
-    eksen.set_ylabel("Günlük WAPE (%)")
-    eksen.set_title("Test dönemi boyunca günlük hata")
+        eksen.plot(pd.to_datetime(gunluk["tarih"]), gunluk[ad] * 100, label=MODEL_EN.get(ad, ad))
+    eksen.set_ylabel("Daily WAPE (%)")
+    eksen.set_title("Daily error over the test period")
     eksen.legend(fontsize=8)
     eksen.grid(alpha=0.3)
     plt.tight_layout()
